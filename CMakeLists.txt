@@ -41,6 +41,18 @@ target_link_libraries(SCHEME_INT PRIVATE
     SCHEME_LIB
 )
 
+# OJ driver executable placed in repository root
+add_executable(code
+    src/oj_main.cpp
+)
+target_link_libraries(code PRIVATE
+    SCHEME_LIB
+)
+target_compile_options(code PRIVATE ${SCHEME_WARNING_FLAGS})
+set_target_properties(code PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+)
+
 # Enable compiler warnings for project targets only
 if(MSVC)
     set(SCHEME_WARNING_FLAGS /W4)
