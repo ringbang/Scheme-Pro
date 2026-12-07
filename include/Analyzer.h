@@ -6,6 +6,9 @@
 #include "Frame.h"
 
 #include <memory>
+#include <optional>
+#include <vector>
+#include <string>
 
 namespace AST {
     class ASTNodeBase {
@@ -22,6 +25,74 @@ namespace AST {
         ASTNodeBase* operator->() const;
         ASTNodeBase& operator*() const;
         [[nodiscard]] ASTNodeBase* get() const;
+    };
+
+    class LiteralNode : public ASTNodeBase {
+    public:
+        Datum_Utility::Datum value;
+        explicit LiteralNode(Datum_Utility::Datum val);
+        Evaluator::EvalResult eval(Frame::Env& env, bool tail_position) const override;
+    };
+
+    class VariableNode : public ASTNodeBase {
+    public:
+        int depth;
+        int index;
+        std::string name;
+        explicit VariableNode(int depth, int idx, std::string name);
+        Evaluator::EvalResult eval(Frame::Env&, bool tail_position) const override;
+    };
+
+    class IfNode : public ASTNodeBase {
+    public:
+        ASTNode test;
+        ASTNode consequent;
+        std::optional<ASTNode> alternative;
+        explicit IfNode(ASTNode test, ASTNode conseq, std::optional<ASTNode> alter = std::nullopt);
+        Evaluator::EvalResult eval(Frame::Env&, bool tail_position) const override;
+    };
+
+    class BeginNode : public ASTNodeBase {
+    public:
+        std::vector<ASTNode> expressions;
+        explicit BeginNode(std::vector<ASTNode> exprs);
+        Evaluator::EvalResult eval(Frame::Env&, bool tail_position) const override;
+    };
+
+    class DefineNode : public ASTNodeBase {
+    public:
+        int index;
+        std::string name;
+        ASTNode value;
+        explicit DefineNode(int idx, std::string name, ASTNode val);
+        Evaluator::EvalResult eval(Frame::Env&, bool tail_position) const override;
+    };
+
+    class SetNode : public ASTNodeBase {
+    public:
+        int depth;
+        int index;
+        std::string name;
+        ASTNode value;
+        explicit SetNode(int depth, int idx, std::string name, ASTNode val);
+        Evaluator::EvalResult eval(Frame::Env&, bool tail_position) const override;
+    };
+
+    class LambdaNode : public ASTNodeBase {
+    public:
+        size_t fixed_param_count;
+        bool has_rest_param;
+        std::vector<ASTNode> body;
+        explicit LambdaNode(size_t cnt, bool has_res, std::vector<ASTNode> body);
+        Evaluator::EvalResult eval(Frame::Env&, bool tail_position) const override;
+    };
+
+    class CallNode : public ASTNodeBase {
+    public:
+        ASTNode callee;
+        std::vector<ASTNode> args;
+        explicit CallNode(ASTNode callee, std::vector<ASTNode> args);
+        Evaluator::EvalResult eval(Frame::Env&, bool tail_position) const override;
     };
 }
 
