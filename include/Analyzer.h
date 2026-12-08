@@ -80,10 +80,12 @@ namespace AST {
 
     class LambdaNode : public ASTNodeBase {
     public:
-        size_t fixed_param_count;
-        bool has_rest_param;
+        std::vector<std::string> parameters;
+        std::optional<std::string> rest_parameter;
         std::vector<ASTNode> body;
-        explicit LambdaNode(size_t cnt, bool has_res, std::vector<ASTNode> body);
+        LambdaNode(std::vector<std::string> params,
+           std::optional<std::string> rest_param,
+           std::vector<ASTNode> body);
         Evaluator::EvalResult eval(Frame::Env&, bool tail_position) const override;
     };
 

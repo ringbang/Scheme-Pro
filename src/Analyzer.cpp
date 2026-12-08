@@ -10,9 +10,8 @@ namespace {
     using namespace Datum_Utility;
 
     struct ParsedFormals {
-        std::vector<std::string> names;
-        size_t fixed_count = 0;
-        bool has_rest = false;
+        std::vector<std::string> parameters;
+        std::optional<std::string> rest_parameter;
     };
 
     // Type-checking and unboxing helpers for Datum values.
@@ -47,7 +46,7 @@ namespace {
     // Forward declaration for mutual recursion across form analyzers.
     AST::ASTNode analyze_expr(const Datum& datum, Frame::CompileEnv& env, bool allow_define);
 
-    // Parse lambda/define formal parameters into fixed parameter count, rest flag, and unique names.
+    // Parse lambda/define formal parameters into fixed parameter names and an optional rest parameter.
     // Supports: (), (x y), (x y . rest), and args.
     ParsedFormals parse_formals(const Datum& formals) {
         ParsedFormals result;
@@ -59,9 +58,7 @@ namespace {
 
             case Datum_Type::D_Symbol:
                 // Variadic formals collecting all arguments into one rest list: args
-                result.names.push_back(as_symbol(formals));
-                result.fixed_count = 0;
-                result.has_rest = true;
+                result.rest_parameter = as_symbol(formals);
                 return result;
 
             case Datum_Type::D_Pair: {
@@ -82,14 +79,12 @@ namespace {
                             "Duplicate formal parameter: " + name,
                             SchemeException::Position::Analyzer);
                     }
-                    result.names.push_back(name);
-                    ++result.fixed_count;
+                    result.parameters.push_back(name);
                     curr = p.second;
                 }
 
                 // Check tail of the Pair chain: either D_NIL (fixed) or D_Symbol (dotted rest)
                 if (curr.getType() == Datum_Type::D_NIL) {
-                    result.has_rest = false;
                     return result;
                 }
                 if (curr.getType() == Datum_Type::D_Symbol) {
@@ -99,8 +94,7 @@ namespace {
                             "Duplicate formal parameter: " + rest_name,
                             SchemeException::Position::Analyzer);
                     }
-                    result.names.push_back(rest_name);
-                    result.has_rest = true;
+                    result.rest_parameter = rest_name;
                     return result;
                 }
 
@@ -128,9 +122,13 @@ namespace {
         }
 
         ParsedFormals parsed = parse_formals(formals);
-        // Extend compile-time scope with parameter bindings (fixed params at [0..fixed_count-1],
-        // optional rest param at [fixed_count]).
-        Frame::CompileEnv local_env(&env, parsed.names);
+
+        // Build compile-time slot order: fixed parameters at [0..k-1], optional rest parameter at [k].
+        std::vector<std::string> local_names = parsed.parameters;
+        if (parsed.rest_parameter.has_value()) {
+            local_names.push_back(*parsed.rest_parameter);
+        }
+        Frame::CompileEnv local_env(&env, local_names);
 
         std::vector<AST::ASTNode> body;
         body.reserve(elements.size() - body_start);
@@ -140,7 +138,7 @@ namespace {
         }
 
         return AST::ASTNode(std::make_shared<AST::LambdaNode>(
-            parsed.fixed_count, parsed.has_rest, std::move(body)));
+            std::move(parsed.parameters), std::move(parsed.rest_parameter), std::move(body)));
     }
 
     // Analyze (quote datum): preserve datum as raw data without recursive analysis.
@@ -387,50 +385,36 @@ namespace AST {
     ASTNodeBase* ASTNode::get() const { return root.get(); }
 
     LiteralNode::LiteralNode(Datum_Utility::Datum val) : value(std::move(val)) {}
-    Evaluator::EvalResult LiteralNode::eval(Frame::Env&, bool) const {
-        throw std::logic_error("AST evaluation is not implemented");
-    }
+    
 
     VariableNode::VariableNode(int depth, int idx, std::string name)
         : depth(depth), index(idx), name(std::move(name)) {}
-    Evaluator::EvalResult VariableNode::eval(Frame::Env&, bool) const {
-        throw std::logic_error("AST evaluation is not implemented");
-    }
+    
 
     IfNode::IfNode(ASTNode test, ASTNode conseq, std::optional<ASTNode> alter)
         : test(std::move(test)), consequent(std::move(conseq)), alternative(std::move(alter)) {}
-    Evaluator::EvalResult IfNode::eval(Frame::Env&, bool) const {
-        throw std::logic_error("AST evaluation is not implemented");
-    }
+    
 
     BeginNode::BeginNode(std::vector<ASTNode> exprs) : expressions(std::move(exprs)) {}
-    Evaluator::EvalResult BeginNode::eval(Frame::Env&, bool) const {
-        throw std::logic_error("AST evaluation is not implemented");
-    }
+    
 
     DefineNode::DefineNode(int idx, std::string name, ASTNode val)
         : index(idx), name(std::move(name)), value(std::move(val)) {}
-    Evaluator::EvalResult DefineNode::eval(Frame::Env&, bool) const {
-        throw std::logic_error("AST evaluation is not implemented");
-    }
+    
 
     SetNode::SetNode(int depth, int idx, std::string name, ASTNode val)
         : depth(depth), index(idx), name(std::move(name)), value(std::move(val)) {}
-    Evaluator::EvalResult SetNode::eval(Frame::Env&, bool) const {
-        throw std::logic_error("AST evaluation is not implemented");
-    }
+    
 
-    LambdaNode::LambdaNode(size_t cnt, bool has_res, std::vector<ASTNode> body)
-        : fixed_param_count(cnt), has_rest_param(has_res), body(std::move(body)) {}
-    Evaluator::EvalResult LambdaNode::eval(Frame::Env&, bool) const {
-        throw std::logic_error("AST evaluation is not implemented");
-    }
+    LambdaNode::LambdaNode(std::vector<std::string> params,
+           std::optional<std::string> rest_param,
+           std::vector<ASTNode> body)
+        : parameters(std::move(params)), rest_parameter(std::move(rest_param)), body(std::move(body)) {}
+    
 
     CallNode::CallNode(ASTNode callee, std::vector<ASTNode> args)
         : callee(std::move(callee)), args(std::move(args)) {}
-    Evaluator::EvalResult CallNode::eval(Frame::Env&, bool) const {
-        throw std::logic_error("AST evaluation is not implemented");
-    }
+    
 }
 
 namespace Analyzer {
