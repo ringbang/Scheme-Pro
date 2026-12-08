@@ -63,7 +63,8 @@ namespace {
     // Read, analyze, and evaluate all top-level forms from an input stream.
     void eval_stream(std::istream& input,
                      Frame::CompileEnv& compile_env,
-                     Frame::Env& global_env) {
+                     Frame::Env& global_env,
+                     Expander::Expander& expander) {
         Reader::CharStream stream(input);
 
         while (true) {
@@ -76,13 +77,15 @@ namespace {
                 // 1. Read one datum from the stream.
                 Datum_Utility::Datum datum = Reader::read_datum(stream);
 
-                // TODO Subtask 5: expand top-level datum via Expander::expand_top_level
-                // and register definition-site aliases into compile_env before analysis.
+                // 2. Expand macros and derived forms; macro definitions return std::nullopt.
+                auto expanded = expander.expand_top_level(datum);
+                if (!expanded.has_value()) {
+                    continue;
+                }
+                expander.register_aliases(compile_env);
 
-                // 2. Analyze into AST using the persistent global CompileEnv.
-                AST::ASTNode ast = Analyzer::analyze(datum, compile_env);
-
-                // 3. Evaluate in the persistent global runtime Env.
+                // 3. Analyze and evaluate the expanded core expression.
+                AST::ASTNode ast = Analyzer::analyze(*expanded, compile_env);
                 Datum_Utility::Datum result = Evaluator::evaluate(*ast, global_env, false);
 
                 // 4. Print non-void results.
@@ -228,7 +231,7 @@ namespace {
     }
 
     // Line-buffered interactive/piped REPL loop.
-    void run_repl(Frame::CompileEnv& compile_env, Frame::Env& global_env) {
+    void run_repl(Frame::CompileEnv& compile_env, Frame::Env& global_env, Expander::Expander& expander) {
         const bool interactive = is_interactive_stdin();
         std::string buffer;
         std::string line;
@@ -242,7 +245,7 @@ namespace {
                 // EOF reached: evaluate any incomplete leftover so Reader reports syntax error.
                 if (!buffer.empty()) {
                     std::istringstream iss(buffer);
-                    eval_stream(iss, compile_env, global_env);
+                    eval_stream(iss, compile_env, global_env, expander);
                 }
                 if (interactive) {
                     std::cout << '\n';
@@ -258,7 +261,7 @@ namespace {
                 buffer.clear();
             } else if (status == InputStatus::Complete) {
                 std::istringstream iss(buffer);
-                eval_stream(iss, compile_env, global_env);
+                eval_stream(iss, compile_env, global_env, expander);
                 buffer.clear();
             }
             // If Incomplete, keep buffer and read the next line.
@@ -270,6 +273,7 @@ namespace {
 // - Bonus A: Proper Tail Recursion (implemented in Evaluator via TailCall trampoline)
 // - Bonus C: Be A Contributor (documentation/issue PRs)
 int main(int argc, char* argv[]) {
+    Expander::Expander expander;
     Frame::CompileEnv compile_env;
     std::shared_ptr<Frame::Env> global_env = Evaluator::make_global_environment(compile_env);
 
@@ -281,12 +285,12 @@ int main(int argc, char* argv[]) {
                 std::cerr << "Failed to open file: " << argv[i] << '\n';
                 return 1;
             }
-            eval_stream(file, compile_env, *global_env);
+            eval_stream(file, compile_env, *global_env, expander);
         }
         return 0;
     }
 
     // Interactive or piped REPL mode
-    run_repl(compile_env, *global_env);
+    run_repl(compile_env, *global_env, expander);
     return 0;
 }
